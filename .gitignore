@@ -1,0 +1,27 @@
+# Secrets (cfg/ — основное место)
+.env
+cfg/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Runtime / local data
+logs/
+browser_profile/
+cfg/.stop_requested
+cfg/.run_requested
+cfg/.torgi_main.lock
+cfg/inbox.jsonl
+*.db
+*.xlsx
+
+# IDE / OS
+.idea/
+.vscode/
+.sixth/
+Thumbs.db
+Desktop.ini

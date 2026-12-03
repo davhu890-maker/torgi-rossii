@@ -1,0 +1,1404 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дашборд торгов</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700&family=Golos+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Golos Text', 'sans-serif'],
+          display: ['Unbounded', 'sans-serif']
+        }
+      }
+    }
+  }
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Golos Text', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .shell { min-height: 100vh; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .chip, .tab, .btn, .page-btn, .ext-link, .close-btn {
+    transition: all .2s ease;
+  }
+
+  .chip.active, .tab.active, .page-btn.active {
+    box-shadow: 0 10px 24px rgba(108, 114, 255, 0.24);
+  }
+
+  .spinner { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-banner { display: none; }
+  .error-banner.show { display: block; }
+
+  .table-wrap table { border-collapse: collapse; }
+  .table-wrap th, .table-wrap td { vertical-align: middle; }
+
+/* Обновленная, компактная и обтекаемая панель фильтров */
+    .sidebar {
+        width: 220px; /* Уменьшенная ширина */
+        padding: 20px 15px;
+        font-size: 0.85em;
+        background: #1e293b;
+        border: none;
+        border-radius: 12px; /* Плавные скругленные углы */
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04); /* Мягкая парящая тень */
+        margin: 15px; /* Отступ от краев */
+        display: flex;
+        flex-direction: column;
+        gap: 15px; /* Аккуратное расстояние между группами */
+    }
+
+    /* Стили для заголовков полей */
+    .filter-section label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: 600;
+        color: #94a3b8;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+    }
+
+    /* Стили для полей ввода и выпадающих списков */
+    .filter-section input, 
+    .filter-section select {
+        width: 100%;
+        padding: 8px 12px;
+        font-size: 1em;
+        border: 1px solid #334155;
+        border-radius: 8px; /* Скругленные поля ввода */
+        background-color: #0f172a;
+        color: #f1f5f9;
+        transition: all 0.2s ease;
+        box-sizing: border-box;
+    }
+
+    /* Эффект при клике/фокусе на поле */
+    .filter-section input:focus, 
+    .filter-section select:focus {
+        border-color: #6366f1; /* Синий цвет выделения */
+        background-color: #0f172a;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); /* Мягкое свечение */
+        outline: none;
+    }
+
+    /* Контейнер для кнопок в самом низу фильтров */
+    .filter-actions {
+        display: flex;
+        gap: 10px; /* Отступ между кнопками */
+        width: 100%; /* Строго по ширине сайдбара */
+        margin-top: 20px;
+        box-sizing: border-box;
+    }
+
+    /* Сами кнопки фильтров */
+    .filter-actions button {
+        flex: 1; /* Кнопки занимают равное пространство (по 50%) */
+        padding: 10px 5px;
+        font-size: 0.85em; /* Уменьшаем шрифт, чтобы текст влез */
+        white-space: nowrap;
+        border-radius: 6px;
+        cursor: pointer;
+        text-align: center;
+        border: none;
+    }
+
+    /* 1. Блокируем распирание главного правого контейнера */
+    .main {
+        flex: 1 1 0%;
+        min-width: 0; /* КРИТИЧЕСКИ ВАЖНО: не позволяет контейнеру расширяться за пределы экрана */
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* 2. Контейнер самой таблицы */
+    .table-wrap {
+        width: 100%;
+        overflow-x: auto; /* Появится ползунок, если экран совсем маленький (например, на телефоне) */
+    }
+
+    /* 3. Фиксируем макет таблицы */
+    #tableWrap table {
+        width: 100%;
+        table-layout: fixed; /* Жестко фиксируем ширину. Таблица не будет растягиваться от длинного текста! */
+        border-collapse: collapse;
+    }
+
+    /* 4. Настраиваем обрезку текста для всех ячеек */
+    #tableWrap th, 
+    #tableWrap td {
+        padding: 12px 8px;
+        white-space: nowrap; /* Запрещаем перенос на новую строку */
+        overflow: hidden; /* Скрываем то, что не влезло */
+        text-overflow: ellipsis; /* Ставим красивое троеточие "..." в конце длинного текста */
+    }
+
+    /* 5. Распределяем ширину колонок для идеального баланса. */
+    #tableWrap th:nth-child(1), #tableWrap td:nth-child(1) { width: 8%; }  /* ЛОТ */
+    #tableWrap th:nth-child(2), #tableWrap td:nth-child(2) { width: 8%; }  /* ТИП */
+    #tableWrap th:nth-child(3), #tableWrap td:nth-child(3) { width: 17%; } /* АДРЕС */
+    #tableWrap th:nth-child(4), #tableWrap td:nth-child(4) { width: 6%; }  /* ДОЛЯ */
+    #tableWrap th:nth-child(5), #tableWrap td:nth-child(5) { width: 7%; }  /* ПЛ. */
+    #tableWrap th:nth-child(6), #tableWrap td:nth-child(6) { width: 12%; } /* ЦЕНА */
+    #tableWrap th:nth-child(7), #tableWrap td:nth-child(7) { width: 12%; } /* РЫНОК */
+    #tableWrap th:nth-child(8), #tableWrap td:nth-child(8) { width: 10%; } /* СКИДКА */
+    #tableWrap th:nth-child(9), #tableWrap td:nth-child(9) { width: 10%; } /* ТИП ТОРГОВ */
+    #tableWrap th:nth-child(10), #tableWrap td:nth-child(10){ width: 10%; } /* ДАТА */
+
+    /* Стили модального окна */
+    .modal-overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0, 0, 0, 0.6); z-index: 1000;
+        display: flex; justify-content: center; align-items: center;
+    }
+    .modal-content {
+        background: #fff; width: 90%; max-width: 1000px; max-height: 90vh;
+        border-radius: 8px; padding: 20px; position: relative;
+        overflow-y: auto; display: flex; flex-direction: column; gap: 20px;
+        color: #333;
+    }
+    .modal-close {
+        position: absolute; top: 15px; right: 20px; font-size: 28px;
+        cursor: pointer; color: #555;
+    }
+    /* Исправляем наложение крестика */
+    .modal-header {
+        display: flex; 
+        justify-content: space-between; 
+        align-items: center;
+        border-bottom: 1px solid #eee; 
+        padding-bottom: 10px;
+        padding-right: 40px; /* КРИТИЧЕСКИ ВАЖНО: оставляем пустое место для крестика */
+        flex-wrap: wrap; /* Защита от излома на узких экранах */
+        gap: 10px;
+    }
+
+    .modal-actions {
+        display: flex;
+        gap: 8px; /* Аккуратный отступ между кнопками */
+        align-items: center;
+        flex-wrap: wrap;
+    }
+
+    /* Универсальный стиль для всех кнопок в шапке окна */
+    .btn-modal {
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 6px; padding: 8px 16px; font-size: 0.9em; font-weight: 600;
+        border-radius: 8px; cursor: pointer; transition: all 0.2s ease;
+        text-decoration: none; border: 1px solid transparent;
+    }
+
+    .btn-outline { background: transparent; color: #6366f1; border-color: #334155; }
+    .btn-outline:hover { background: #1e293b; border-color: #6366f1; }
+
+    .btn-warning { background: #fef08a; color: #854d0e; }
+    .btn-warning:hover { background: #fde047; }
+    .btn-warning:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-danger { background: #fee2e2; color: #991b1b; }
+    .btn-danger:hover { background: #fecaca; }
+
+    .modal-close-btn {
+        background: transparent; border: none; font-size: 1.8em; color: #94a3b8;
+        cursor: pointer; width: 36px; height: 36px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        transition: background 0.2s; margin-left: 8px; line-height: 1;
+    }
+    .modal-close-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .modal-body {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 30px;
+    }
+    .modal-photo {
+        width: 100%; max-height: 300px; object-fit: cover; border-radius: 6px;
+        margin-bottom: 15px;
+    }
+    .params-table { width: 100%; border-collapse: collapse; }
+    .params-table td { padding: 8px 0; border-bottom: 1px solid #eee; }
+    .params-table td:first-child { color: #666; width: 45%; }
+    .fw-bold { font-weight: bold; }
+    .text-primary { color: #0d6efd; }
+
+    .price-block, .market-block, .desc-block {
+        background: #f8f9fa; padding: 15px; border-radius: 6px; margin-bottom: 15px;
+    }
+    .market-grid {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;
+    }
+    .market-item { display: flex; flex-direction: column; }
+    .market-label { font-size: 0.85em; color: #666; }
+    .sources-badge { color: #198754; font-weight: bold; }
+    .market-verdict {
+        margin-top: 15px; padding: 10px; background: #e8f5e9; 
+        border-left: 4px solid #4caf50; font-weight: bold;
+    }
+    .lot-description {
+        font-size: 0.9em; color: #444; white-space: pre-wrap;
+        max-height: 200px; overflow-y: auto;
+    }
+
+    @media (max-width: 768px) {
+        .modal-body { grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body class="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(108,114,255,0.18),_transparent_35%),linear-gradient(135deg,_#020617_0%,_#0f172a_50%,_#111827_100%)] text-slate-100">
+<div class="shell flex min-h-screen flex-col lg:flex-row">
+
+<aside class="sidebar w-full shrink-0 border-b border-white/10 bg-slate-900/80 p-0 backdrop-blur-xl shadow-[0_20px_60px_rgba(0,0,0,0.24)] lg:sticky lg:top-0 lg:h-screen lg:w-80 lg:border-b-0 lg:border-r xl:w-96">
+  <div class="logo border-b border-white/10 px-5 py-6">
+    <div class="font-display text-[13px] font-semibold uppercase tracking-[0.2em] text-indigo-300">Торги</div>
+    <div class="mt-1 text-[11px] text-slate-400">Аналитический дашборд</div>
+  </div>
+  <div class="db-path border-b border-white/10 px-5 py-3 text-[11px] text-slate-400 break-all" id="dbPathLine">— БД не подключена —</div>
+
+  <div class="filters-wrap flex-1 overflow-y-auto p-5">
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Поиск</label>
+      <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none ring-0 placeholder:text-slate-500 focus:border-indigo-400" type="text" id="fSearch" placeholder="Адрес, лот, кадастровый…">
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Секция</label>
+      <select class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400" id="fSection"><option value="">Все секции</option></select>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Тип торгов</label>
+      <div class="chips mt-1 flex flex-wrap gap-2" id="tradeChips"></div>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Тип имущества</label>
+      <select class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400" id="fTipIm"><option value="">Все типы</option></select>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Цена, млн ₽</label>
+      <div class="range-row grid grid-cols-2 gap-2">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fPriceLo" placeholder="от" step="0.1">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fPriceHi" placeholder="до" step="0.1">
+      </div>
+      <div class="price-hint mt-2 text-[11px] text-slate-500" id="priceHint"></div>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Площадь, м²</label>
+      <div class="range-row grid grid-cols-2 gap-2">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fAreaLo" placeholder="от">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fAreaHi" placeholder="до">
+      </div>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Дата торгов</label>
+      <div class="range-row grid grid-cols-2 gap-2">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400" type="date" id="fDateFrom">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-400" type="date" id="fDateTo">
+      </div>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Скидка к рынку, %</label>
+      <div class="range-row grid grid-cols-2 gap-2">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fDiscLo" placeholder="от">
+        <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-center text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fDiscHi" placeholder="до">
+      </div>
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Мин. прибыль, ₽</label>
+      <input class="w-full rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-400" type="number" id="fProfitLo" placeholder="напр. 500000">
+    </div>
+
+    <div class="filter-section mb-5">
+      <label class="filter-label mb-2 block text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Показывать</label>
+      <div class="chips mt-1 flex flex-wrap gap-2">
+        <div class="chip rounded-full border border-white/10 bg-slate-800/80 px-3 py-1 text-[12px] text-slate-300" id="chipHasMarket" data-key="has_market" data-val="1">Только с оценкой рынка</div>
+        <div class="chip active rounded-full border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-[12px] text-indigo-200" id="chipActual">Актуальные</div>
+      </div>
+    </div>
+
+    <div class="filter-actions">
+        <button class="btn" onclick="applyFilters()">Применить</button>
+        <button class="btn" onclick="resetFilters()">Сбросить</button>
+    </div>
+  </div>
+</aside>
+
+<main class="main flex-1 overflow-x-hidden p-4 sm:p-6 lg:p-8">
+
+  <div id="errorBanner" class="error-banner mb-4 rounded-2xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300"></div>
+
+  <div class="page-header mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div>
+      <div class="font-display text-2xl font-semibold text-slate-100">Анализ <span class="text-indigo-300">лотов</span></div>
+    </div>
+    <div class="header-actions flex items-center gap-3">
+      <span class="last-update text-[12px] text-slate-400" id="lastUpdate"></span>
+      <button class="btn rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-sm text-slate-200 shadow-sm transition hover:bg-slate-800" onclick="reload()">↻ Обновить</button>
+    </div>
+  </div>
+
+  <div class="tabs mb-6 flex flex-wrap gap-2 border-b border-white/10 pb-2">
+    <div class="tab cursor-pointer rounded-full px-3 py-2 text-sm text-slate-400 transition hover:text-indigo-200" data-tab="overview">Обзор</div>
+    <div class="tab active cursor-pointer rounded-full bg-slate-800/70 px-3 py-2 text-sm text-indigo-200" data-tab="lots">Лоты</div>
+    <div class="tab cursor-pointer rounded-full px-3 py-2 text-sm text-slate-400 transition hover:text-indigo-200" data-tab="charts">Графики</div>
+    <div class="tab cursor-pointer rounded-full px-3 py-2 text-sm text-slate-400 transition hover:text-indigo-200" data-tab="top">Топ-лоты</div>
+  </div>
+
+  <div class="tab-panel" id="tab-overview">
+
+    <div class="metrics mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" id="metricsRow"></div>
+
+    <div class="charts-grid grid gap-4 lg:grid-cols-2">
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-sm transition hover:shadow-lg backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Распределение цен</div>
+        <div style="position:relative;height:220px">
+          <canvas id="priceHistChart" role="img" aria-label="Гистограмма распределения цен лотов"></canvas>
+        </div>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-sm transition hover:shadow-lg backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Цена vs скидка к рынку</div>
+        <div style="position:relative;height:220px">
+          <canvas id="scatterChart" role="img" aria-label="Диаграмма рассеяния: цена vs скидка к рынку"></canvas>
+        </div>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-sm transition hover:shadow-lg backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">По секциям</div>
+        <div style="position:relative;height:220px">
+          <canvas id="sectionChart" role="img" aria-label="Круговая диаграмма по секциям"></canvas>
+        </div>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-sm transition hover:shadow-lg backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Типы торгов</div>
+        <div style="position:relative;height:220px">
+          <canvas id="tradeChart" role="img" aria-label="Типы торгов"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel active" id="tab-lots">
+    <div class="table-toolbar mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.2)]">
+      <div class="toolbar-left flex items-center gap-3">
+        <span class="total-badge rounded-full border border-white/10 bg-slate-800/80 px-3 py-1 text-[12px] text-slate-300" id="totalBadge">— лотов</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <select class="sort-select rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-[12px] text-slate-200" id="sortSelect" onchange="changeSortAndReload()">
+          <option value="created_at">По дате добавления</option>
+          <option value="price_asc">Цена ↑</option>
+          <option value="price_desc">Цена ↓</option>
+          <option value="disc_desc">Скидка ↓</option>
+          <option value="disc_asc">Скидка ↑</option>
+          <option value="profit_desc">Прибыль ↓</option>
+          <option value="date_asc">Дата торгов ↑</option>
+          <option value="date_desc">Дата торгов ↓</option>
+          <option value="area_desc">Площадь ↓</option>
+          <option value="area_asc">Площадь ↑</option>
+        </select>
+        <select class="sort-select rounded-xl border border-white/10 bg-slate-800/90 px-3 py-2 text-[12px] text-slate-200" id="perPageSelect" onchange="changePerPage()">
+          <option value="20">20 / стр.</option>
+          <option value="50">50 / стр.</option>
+          <option value="100">100 / стр.</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrap overflow-hidden rounded-2xl border border-white/10 bg-slate-900/70 shadow-[0_20px_45px_rgba(0,0,0,0.22)]" id="tableWrap">
+      <div class="loading flex items-center justify-center gap-3 px-6 py-16 text-sm text-slate-400"><div class="spinner h-4 w-4 rounded-full border-2 border-white/10 border-t-indigo-400"></div> Загрузка…</div>
+    </div>
+
+    <div class="pagination mt-4 flex flex-wrap items-center justify-center gap-2" id="pagination"></div>
+  </div>
+
+  <div class="tab-panel" id="tab-charts">
+    <div class="charts-grid grid gap-4 lg:grid-cols-2">
+      <div class="chart-card wide rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm lg:col-span-2">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Прибыль — топ-20 лотов</div>
+        <div id="profitChartWrap" style="position:relative;height:340px">
+          <canvas id="profitChart" role="img" aria-label="Топ-20 лотов по прибыли"></canvas>
+        </div>
+      </div>
+      <div class="chart-card wide rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm lg:col-span-2">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Скидка к рынку — распределение</div>
+        <div style="position:relative;height:240px">
+          <canvas id="discChart" role="img" aria-label="Распределение скидки к рынку"></canvas>
+        </div>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Площадь vs Цена</div>
+        <div style="position:relative;height:260px">
+          <canvas id="areaChart" role="img" aria-label="Площадь vs цена лотов"></canvas>
+        </div>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Стадии обработки</div>
+        <div style="position:relative;height:260px">
+          <canvas id="indexChart" role="img" aria-label="Распределение по стадиям обработки"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-top">
+    <div class="charts-grid grid gap-4 lg:grid-cols-2">
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Топ-5 по скидке к рынку</div>
+        <ul class="top-list" id="topDiscList"></ul>
+      </div>
+      <div class="chart-card rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm">
+        <div class="chart-title mb-4 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Топ-5 по потенциальной прибыли</div>
+        <ul class="top-list" id="topProfitList"></ul>
+      </div>
+    </div>
+  </div>
+
+</main>
+</div>
+
+<!-- Модальное окно для детальной информации о лоте -->
+<div id="lotModal" class="modal-overlay" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="modalLotTitle" class="modal-title">Лот #...</h2>
+            
+            <!-- Единый контейнер для всех элементов управления -->
+            <div class="modal-actions">
+                <a id="modalLotLink" href="#" target="_blank" class="btn-modal btn-outline">
+                    ↗ На площадку
+                </a>
+                
+                <button id="btnRecalc" class="btn-modal btn-warning" onclick="recalcLot()">
+                    🔄 Пересчитать
+                </button>
+                
+                <button class="btn-modal btn-danger" onclick="hideLotModal()">
+                    🚫 Скрыть
+                </button>
+
+                <!-- Крестик теперь часть панели кнопок -->
+                <button class="modal-close-btn" onclick="closeLotModal()" title="Закрыть">
+                    &times;
+                </button>
+            </div>
+        </div>
+
+        <div class="modal-body">
+            <!-- Левая колонка: Фото и параметры -->
+            <div class="modal-left">
+                <img id="modalLotPhoto" src="" alt="Фото лота" class="modal-photo" onerror="this.src='https://placehold.co/400x300?text=Нет+фото'">
+                
+                <h3>Характеристики объекта</h3>
+                <table class="params-table">
+                    <tbody>
+                        <tr><td>Тип имущества</td><td id="modalTipIm" class="fw-bold"></td></tr>
+                        <tr><td>Адрес</td><td id="modalAddress"></td></tr>
+                        <tr><td>Площадь</td><td id="modalArea"></td></tr>
+                        <tr><td>Этаж</td><td id="modalFloor"></td></tr>
+                        <tr><td>Тип дома</td><td id="modalHouseType"></td></tr>
+                        <tr><td>Год постройки</td><td id="modalYear"></td></tr>
+                        <tr><td>Кадастровый номер</td><td id="modalCadastral"></td></tr>
+                        <tr><td>Доля / Ограничения</td><td id="modalRestrictions" class="fw-bold"></td></tr>
+                        </tbody>
+                        </table>
+                        </div>
+
+                        <!-- Правая колонка: Цена, Оценка рынка, Описание -->
+                        <div class="modal-right">
+                        <div class="price-block">
+                        <h3 style="font-size: 1.1em; display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+                        Цена на торгах: 
+                        <!-- Цена стала в 1.8 раза больше, выделена синим цветом на светлой плашке -->
+                        <span id="modalPrice" style="font-size: 1.8em; font-weight: 800; color: #4f46e5; background: #e0e7ff; padding: 4px 12px; border-radius: 8px;"></span>
+                        </h3>
+                        <p style="color: #555; margin-top: 5px;">Тип торгов: <span id="modalTradeType" class="fw-bold text-dark"></span> &nbsp;|&nbsp; Дата: <span id="modalDate" class="fw-bold text-dark"></span></p>
+                        </div>
+
+                <div class="market-block">
+                    <h3>📈 Рыночная оценка</h3>
+                    
+                    <div class="market-grid">
+                        <div class="market-item">
+                            <span class="market-label">Сводная оценка:</span>
+                            <span id="modalMarketMid" class="market-value fw-bold text-primary"></span>
+                        </div>
+                        <div class="market-item">
+                            <span class="market-label">Сводная за м²:</span>
+                            <span id="modalMarketM2" class="market-value"></span>
+                        </div>
+                        <div class="market-item">
+                            <span class="market-label">Диапазон:</span>
+                            <span id="modalMarketRange" class="market-value"></span>
+                        </div>
+                        <div class="market-item">
+                            <span class="market-label">Всего аналогов:</span>
+                            <span id="modalAnalogsCount" class="market-value"></span>
+                        </div>
+                    </div>
+
+                    <!-- Новый блок: Детализация по площадкам -->
+                    <div class="site-estimates-block" style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed #ccc;">
+                        <h4 style="margin: 0 0 10px 0; font-size: 0.95em; color: #444;">Детализация по площадкам:</h4>
+                        
+                        <!-- Сюда JS вставит список Яндекс, Авито, ЦИАН с ценами -->
+                        <div id="modalSourcesList" style="margin-bottom: 15px;"></div>
+                        
+                        <!-- Оценки алгоритмов (Плашки Авито и Кадастр) -->
+                        <div id="modalAvitoEstimate" style="font-size: 0.9em; margin-bottom: 5px;"></div>
+                        <div id="modalKadastrEstimate" style="font-size: 0.9em;"></div>
+                    </div>
+
+                    <div id="modalVerdict" class="market-verdict"></div>
+                </div>
+
+                <div class="desc-block">
+                    <h3>Описание</h3>
+                    <div id="modalDescription" class="lot-description"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const API = '';
+let state = {
+  filters: {},
+  sort: 'created_at',
+  page: 1,
+  perPage: 20,
+  totalPages: 1,
+  charts: {},
+  statsData: null,
+  lotsData: [],
+};
+
+// ─── Utility ───────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmtM = v => v == null ? '—' : (v/1e6).toFixed(2) + ' млн ₽';
+const fmtK = v => v == null ? '—' : (v/1e3).toFixed(1) + ' т₽/м²';
+const fmtN = v => v == null ? '—' : Number(v).toLocaleString('ru-RU');
+const fmtPct = v => v == null ? '—' : (parseFloat(v) > 0 ? '+' : '') + parseFloat(v).toFixed(1) + '%';
+// Функция форматирования цены
+function formatPrice(val) {
+    if (!val || val === '—') return '—';
+    return Number(val).toLocaleString('ru-RU') + ' ₽';
+}
+
+// ─── Modal ─────────────────────────────────────────────────────────────────
+// ─── Modal Actions ─────────────────────────────────────────────────────────
+// Функция-помощник для получения ID текущего открытого лота
+function getCurrentModalLotId() {
+    const title = document.getElementById('modalLotTitle').innerText;
+    return title.replace('Лот № ', '').trim();
+}
+
+// Обертка для скрытия лота из модального окна
+function hideLotModal() {
+    const lotId = getCurrentModalLotId();
+    if (lotId) hideLot(lotId); // Вызывает вашу функцию hideLot, которую мы писали ранее
+}
+
+// Новая функция пересчета оценки
+async function recalcLot() {
+    const lotId = getCurrentModalLotId();
+    if (!lotId) return;
+
+    const btn = document.getElementById('btnRecalc');
+    btn.innerHTML = '⏳ Считаю...';
+    btn.disabled = true;
+
+    try {
+        const response = await fetch(`/api/lot/${lotId}/recalc`, { method: 'POST' });
+        const result = await response.json();
+        
+        if (response.ok) {
+            // Перезагружаем данные модального окна, чтобы показать новые цифры
+            await openLotModal(lotId);
+            // Обновляем таблицу лотов на заднем плане
+            loadLots();
+        } else {
+            alert('Ошибка пересчета: ' + result.error);
+        }
+    } catch (e) {
+        alert('Ошибка при запросе пересчета: ' + e.message);
+    } finally {
+        btn.innerHTML = '🔄 Пересчитать';
+        btn.disabled = false;
+    }
+}
+
+async function hideLot(lotId) {
+    if (!confirm(`Вы уверены, что хотите навсегда скрыть лот ${lotId}?`)) return;
+
+    try {
+        const response = await fetch(`/api/lot/${lotId}/hide`, { method: 'POST' });
+        const result = await response.json();
+        
+        if (response.ok) {
+            // Если скрываем из модального окна - закрываем его
+            const modal = document.getElementById('lotModal');
+            if (modal && modal.style.display === 'flex') {
+                modal.style.display = 'none';
+            }
+            // Перезагружаем список лотов
+            reload();
+            alert('Лот успешно скрыт.');
+        } else {
+            alert('Ошибка: ' + result.error);
+        }
+    } catch (e) {
+        alert('Ошибка при скрытии лота: ' + e.message);
+    }
+}
+
+async function openLotModal(lotId) {
+    try {
+        const response = await fetch(`/api/lot/${lotId}`);
+        if (!response.ok) throw new Error('Лот не найден');
+        const lot = await response.json();
+
+        $('modalLotTitle').innerText = `Лот № ${lot.id || lot.Лот || '—'}`;
+        $('modalLotLink').href = lot.Ссылка || '#';
+        
+        const photoEl = $('modalLotPhoto');
+        if (lot.Фото && lot.Фото !== '—' && lot.Фото.startsWith('http')) {
+            photoEl.src = lot.Фото;
+        } else {
+            photoEl.src = 'https://placehold.co/400x300?text=Нет+фото';
+        }
+
+        $('modalTipIm').innerText = lot.ТипИм || 'Не указан';
+        $('modalAddress').innerText = lot.Адрес || '—';
+        $('modalArea').innerText = lot.Площ ? `${lot.Площ} м²` : '—';
+        $('modalFloor').innerText = (lot.Этаж || '—') + ' / ' + (lot.Этажей || '—');
+        $('modalHouseType').innerText = lot['Дом тип'] || '—';
+        $('modalYear').innerText = lot['Дом год'] || '—';
+        $('modalCadastral').innerText = lot.Кадастровый || '—';
+        const restrictions = lot.Огранич || lot.Собсв || 'Нет данных';
+        const restrEl = $('modalRestrictions');
+        restrEl.innerText = restrictions;
+        // Если есть доля, подсвечиваем красным для привлечения внимания
+        if (restrictions.toLowerCase().includes('доля')) {
+            restrEl.style.color = '#dc3545';
+        } else {
+            restrEl.style.color = '#333';
+        }
+
+        $('modalPrice').innerText = formatPrice(lot._цена || lot.Цена);
+        $('modalTradeType').innerText = lot['Тип торгов'] || '—';
+        $('modalDate').innerText = lot.Дата || '—';
+
+        const marketBlock = document.querySelector('.market-block');
+        if (lot.market_mid && lot.market_mid !== '—') {
+            marketBlock.style.display = 'block';
+            
+            // Сводные данные
+            $('modalMarketMid').innerText = formatPrice(lot.market_mid);
+            $('modalMarketM2').innerText = formatPrice(lot.market_m2);
+            $('modalMarketRange').innerText = `${formatPrice(lot.market_low)} - ${formatPrice(lot.market_high)}`;
+            $('modalAnalogsCount').innerText = lot.analogs_count || '0';
+            
+            // --- ПАРСИНГ И ВЫВОД ПЛОЩАДОК ОТДЕЛЬНО ---
+            const sourcesListDiv = document.getElementById('modalSourcesList');
+            if (lot.market_sources && lot.market_sources !== '—') {
+                const sourcesArr = lot.market_sources.split(',');
+                let sourcesHtml = '';
+                sourcesArr.forEach(src => {
+                    let text = src.trim();
+                    // Форматируем числа от 4 цифр пробелами (например 120000 -> 120 000)
+                    text = text.replace(/\b(\d{4,})\b/g, (match) => {
+                        return Number(match).toLocaleString('ru-RU');
+                    });
+                    sourcesHtml += `<div style="font-size: 0.9em; margin-bottom: 4px; color: #333;">🔹 ${text}</div>`;
+                });
+                sourcesListDiv.innerHTML = sourcesHtml;
+            } else {
+                sourcesListDiv.innerHTML = '<div style="font-size: 0.9em; color: #888;">Нет данных</div>';
+            }
+
+            // Индивидуальная оценка сайта (Авито)
+            const avitoDiv = document.getElementById('modalAvitoEstimate');
+            if (lot.avito_algorithm_m2 && lot.avito_algorithm_m2 !== '—' && lot.avito_algorithm_m2 > 0) {
+                let avitoTotalStr = '';
+                if (lot.Площ && lot.Площ !== '—') {
+                    const totalAvito = Math.round(Number(lot.avito_algorithm_m2) * Number(lot.Площ));
+                    avitoTotalStr = ` (около <strong>${formatPrice(totalAvito)}</strong> за объект)`;
+                }
+                avitoDiv.innerHTML = `🟡 <strong>Авито (плашка "Рыночная цена"):</strong> ${formatPrice(lot.avito_algorithm_m2)} / м² ${avitoTotalStr}`;
+                avitoDiv.style.color = '#333';
+            } else {
+                avitoDiv.innerHTML = `🟡 <strong>Авито:</strong> Собственная оценка платформы не обнаружена (или нет данных)`;
+                avitoDiv.style.color = '#888'; // Серый цвет, если оценки нет
+            }
+
+            // Кадастровая оценка (для сравнения)
+            const kadastrDiv = document.getElementById('modalKadastrEstimate');
+            if (lot.Ценакад && lot.Ценакад !== '—') {
+                kadastrDiv.innerHTML = `🏛 <strong>Кадастровая стоимость:</strong> ${formatPrice(lot.Ценакад)}`;
+            } else {
+                kadastrDiv.innerHTML = ''; // Скрываем, если нет кадастра
+            }
+            
+            // Вердикт
+            let verdict = '';
+            if (lot.discount_pct) verdict += `Скидка к рыночной медиане: ${lot.discount_pct}%.\n`;
+            if (lot.Примечание && lot.Примечание !== '—') verdict += lot.Примечание;
+            $('modalVerdict').innerText = verdict || 'Оценка сформирована.';
+        } else {
+            marketBlock.style.display = 'none';
+        }
+
+        $('modalDescription').innerText = lot.Описание || 'Описание отсутствует.';
+        $('lotModal').style.display = 'flex';
+    } catch (e) {
+        alert('Ошибка при загрузке лота: ' + e.message);
+    }
+}
+
+function closeLotModal() {
+    $('lotModal').style.display = 'none';
+}
+
+window.onclick = function(event) {
+    const modal = $('lotModal');
+    if (event.target === modal) {
+        closeLotModal();
+    }
+}
+
+// ─── Init ──────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+    // Выбираем вкладку "Лоты" по умолчанию при загрузке
+    const lotsTabButton = document.querySelector('[data-tab="lots"]');
+    if (lotsTabButton) {
+        lotsTabButton.click(); 
+    }
+});
+
+// Функция усечения и форматирования адреса в реестре лотов
+const fmtAddr = a => {
+  if (!a || a === '—') return '—';
+  return a.replace(/г\.\s*Ростов-на-Дону,\s*/g, '')
+          .replace(/Ростовская\s+обл/g, 'РО')
+          .replace(/г\.\s*Россия,\s*/g, '')
+          .replace(/,\s*,/g, ',') // Убираем двойные запятые на стыках
+          .trim().replace(/^,|,$/g, '').trim(); // Зачищаем крайние запятые
+};
+
+
+function discBadge(v) {
+  if (v == null || v === '' || v === '—') return '<span class="inline-flex items-center rounded-full border border-white/10 bg-slate-800/70 px-2.5 py-1 text-[11px] font-semibold text-slate-400">—</span>';
+  const n = parseFloat(v);
+  if (n >= 20) return `<span class="inline-flex items-center rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">${fmtPct(v)}</span>`;
+  if (n >= 0)  return `<span class="inline-flex items-center rounded-full border border-amber-400/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300">${fmtPct(v)}</span>`;
+  return `<span class="inline-flex items-center rounded-full border border-rose-400/20 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300">${fmtPct(v)}</span>`;
+}
+
+function showError(msg) {
+  const el = $('errorBanner');
+  el.textContent = '⚠ ' + msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 6000);
+}
+
+// ─── API calls ─────────────────────────────────────────────────────────────
+async function fetchJSON(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } catch(e) {
+    showError('Ошибка запроса: ' + e.message + '. Убедитесь, что сервер запущен.');
+    return null;
+  }
+}
+
+function buildQS(extra = {}) {
+  const p = { ...state.filters, sort: state.sort, page: state.page, per_page: state.perPage, ...extra };
+  if (p.price_lo) p.price_lo = parseFloat(p.price_lo) * 1e6;
+  if (p.price_hi) p.price_hi = parseFloat(p.price_hi) * 1e6;
+  if (p.profit_lo) p.profit_lo = parseFloat(p.profit_lo);
+  return new URLSearchParams(Object.entries(p).filter(([,v])=>v!==''&&v!=null)).toString();
+}
+
+// ─── Init ──────────────────────────────────────────────────────────────────
+async function init() {
+  const meta = await fetchJSON('/api/meta');
+  if (!meta) return;
+
+  $('dbPathLine').innerHTML = 'БД: <span>' + (meta.db_path || '—') + '</span>';
+  $('priceHint').textContent = meta.price_min != null
+    ? `Диапазон: ${fmtM(meta.price_min)} — ${fmtM(meta.price_max)}`
+    : '';
+
+  const secSel = $('fSection');
+  meta.sections.forEach(s => {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s;
+    secSel.appendChild(o);
+  });
+
+  // Словарь расшифровок
+  const tradeTypeMap = {
+      'А': 'Аукцион',
+      'A': 'Аукцион', 
+      'П': 'Публичные',
+      'Б': 'Банкротство',
+      'Комм': 'Коммерческие',
+      'Арест': 'Арестованное имущество'
+  };
+
+  const chipsEl = $('tradeChips');
+  meta.trade_types.filter(Boolean).forEach(tt => {
+    const c = document.createElement('div');
+    c.className = 'chip';
+    c.textContent = tradeTypeMap[tt.trim()] || tt;
+    c.dataset.val = tt;
+    c.onclick = () => { c.classList.toggle('active'); };
+    chipsEl.appendChild(c);
+  });
+
+  const tipSel = $('fTipIm');
+  meta.tip_ims.filter(Boolean).forEach(t => {
+    const o = document.createElement('option');
+    o.value = t; o.textContent = t;
+    tipSel.appendChild(o);
+  });
+
+  // Автоматически ставим сегодняшнюю дату в фильтр "Дата от"
+  const today = new Date().toISOString().split('T')[0];
+  if ($('fDateFrom')) {
+      $('fDateFrom').value = today;
+  }
+
+  await Promise.all([loadStats(), loadLots()]);
+  $('lastUpdate').textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU');
+}
+
+// ─── Stats ─────────────────────────────────────────────────────────────────
+async function loadStats() {
+  const qs = buildQS({ page: undefined, per_page: undefined, sort: undefined });
+  const data = await fetchJSON('/api/stats?' + qs);
+  if (!data) return;
+  state.statsData = data;
+
+  renderMetrics(data);
+  renderPriceHist(data.price_hist || []);
+  renderScatter(data.scatter || []);
+  renderSectionChart(data.sections || {});
+  renderTradeChart(data.trade_types || {});
+  renderTopLists(data);
+  renderChartsTab(data);
+}
+
+function renderMetrics(d) {
+  $('metricsRow').innerHTML = [
+    { label: 'Всего лотов',    val: d.total,        sub: `с оценкой: ${d.with_market}`, cls: 'm-blue' },
+    { label: 'Средняя цена',   val: fmtM(d.avg_price),  sub: `медиана: ${fmtM(d.med_price)}`, cls: 'm-amber' },
+    { label: 'Ср. скидка',     val: d.avg_discount != null ? fmtPct(d.avg_discount) : '—', sub: 'к рыночной цене', cls: d.avg_discount > 0 ? 'm-green' : 'm-red' },
+    { label: 'Суммарная прибыль', val: fmtM(d.total_profit), sub: 'рынок − цена торгов', cls: 'm-purple' },
+  ].map(m => `
+    <div class="metric-card relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.22)] backdrop-blur-sm">
+      <div class="absolute inset-x-0 top-0 h-1 ${m.cls === 'm-blue' ? 'bg-sky-400' : m.cls === 'm-amber' ? 'bg-amber-400' : m.cls === 'm-green' ? 'bg-emerald-400' : m.cls === 'm-purple' ? 'bg-violet-400' : 'bg-rose-400'}"></div>
+      <div class="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">${m.label}</div>
+      <div class="mt-2 font-display text-2xl font-semibold text-slate-100">${m.val}</div>
+      <div class="mt-2 text-[11px] text-slate-500">${m.sub}</div>
+    </div>
+  `).join('');
+}
+
+function renderPriceHist(hist) {
+  const ctx = $('priceHistChart');
+  if (!ctx) return;
+  if (state.charts.priceHist) state.charts.priceHist.destroy();
+  
+  const gradient = ctx.getContext('2d').createLinearGradient(0, 0, 0, 400);
+  gradient.addColorStop(0, 'rgba(99, 102, 241, 0.6)');
+  gradient.addColorStop(1, 'rgba(99, 102, 241, 0.05)');
+
+  state.charts.priceHist = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: hist.map(h => h.label),
+      datasets: [{
+        label: 'Лотов',
+        data: hist.map(h => h.count),
+        backgroundColor: gradient,
+        borderColor: '#6366f1',
+        borderWidth: 2,
+        borderRadius: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(255, 255, 255, 0.05)' } }
+      }
+    }
+  });
+}
+
+function renderScatter(scatter) {
+  const ctx = $('scatterChart');
+  if (!ctx) return;
+  if (state.charts.scatter) state.charts.scatter.destroy();
+  const pts = scatter.map(p => ({ x: p.x ? p.x/1e6 : null, y: p.y, lot: p })).filter(p => p.x && p.y != null);
+  state.charts.scatter = new Chart(ctx, {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'Лоты',
+        data: pts,
+        backgroundColor: pts.map(p => p.y >= 20 ? 'rgba(52,211,153,0.6)' : p.y >= 0 ? 'rgba(251,191,36,0.6)' : 'rgba(248,113,113,0.6)'),
+        pointRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const l = ctx.raw.lot;
+              return `#${l.id} | ${(ctx.raw.x).toFixed(2)}М ₽ | ${fmtPct(ctx.raw.y)}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { title: { display: true, text: 'Цена, млн ₽', color: '#565c7a', font:{size:11} }, ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } },
+        y: { title: { display: true, text: 'Скидка, %', color: '#565c7a', font:{size:11} }, ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } }
+      }
+    }
+  });
+}
+
+function renderSectionChart(sections) {
+  const ctx = $('sectionChart');
+  if (!ctx) return;
+  if (state.charts.section) state.charts.section.destroy();
+  const entries = Object.entries(sections).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  const colors = ['#6c72ff','#34d399','#fbbf24','#f87171','#60a5fa','#a78bfa','#fb923c'];
+  state.charts.section = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: entries.map(e=>e[0]||'—'),
+      datasets: [{ data: entries.map(e=>e[1]), backgroundColor: colors, borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: true, position: 'right',
+          labels: { color: '#8b90a8', font: { size: 11 }, boxWidth: 10, padding: 8 }
+        }
+      }
+    }
+  });
+}
+
+function renderTradeChart(types) {
+  const ctx = $('tradeChart');
+  if (!ctx) return;
+  if (state.charts.trade) state.charts.trade.destroy();
+  const entries = Object.entries(types).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  state.charts.trade = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: entries.map(e=>e[0]||'—'),
+      datasets: [{ data: entries.map(e=>e[1]), backgroundColor: 'rgba(167,139,250,0.5)', borderColor: '#a78bfa', borderWidth: 1 }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } },
+        y: { ticks: { color: '#8b90a8', font:{size:11} }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function renderTopLists(data) {
+  function renderList(elId, items, valFn) {
+    const el = $(elId);
+    if (!el) return;
+    el.innerHTML = items.length === 0
+      ? '<li class="py-3 text-sm text-slate-500">Нет данных с рыночной оценкой</li>'
+      : items.map((l, i) => `
+        <li class="flex cursor-pointer items-center gap-3 border-b border-white/10 py-3 text-sm text-slate-300 transition hover:text-indigo-200" onclick="openLotModal('${l.id}')">
+          <span class="min-w-[18px] font-display text-[10px] uppercase tracking-[0.16em] text-slate-500">#${i+1}</span>
+          <span class="flex-1 truncate text-slate-400">${fmtAddr(l.Адрес || '—')}</span>
+          <span class="whitespace-nowrap font-semibold text-slate-100">${valFn(l)}</span>
+        </li>
+      `).join('');
+  }
+  renderList('topDiscList',   data.top_discount || [], l => discBadge(l._скидка ?? l.discount_pct ?? l.discount ?? l.скидка));
+  renderList('topProfitList', data.top_profit   || [], l => fmtM(l._прибыль));
+}
+
+function renderChartsTab(data) {
+  renderProfitChart();
+  renderDiscDistChart(data.scatter || []);
+  renderAreaVsPriceChart();
+  renderIndexChart(data.indexes || {});
+}
+
+async function renderProfitChart() {
+  const qs = buildQS({ sort: 'profit_desc', page: 1, per_page: 20 });
+  const d = await fetchJSON('/api/lots?' + qs);
+  if (!d) return;
+  const lots = d.lots.filter(l => l._прибыль);
+  const ctx = $('profitChart');
+  if (!ctx) return;
+  if (state.charts.profit) state.charts.profit.destroy();
+  const wrap = $('profitChartWrap');
+  wrap.style.height = Math.max(240, lots.length * 36 + 60) + 'px';
+  state.charts.profit = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: lots.map(l => '#' + l.id),
+      datasets: [{
+        label: 'Прибыль, ₽',
+        data: lots.map(l => l._прибыль),
+        backgroundColor: lots.map(l => l._прибыль > 0 ? 'rgba(52,211,153,0.5)' : 'rgba(248,113,113,0.5)'),
+        borderColor: lots.map(l => l._прибыль > 0 ? '#34d399' : '#f87171'),
+        borderWidth: 1,
+      }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => fmtM(c.raw) } }
+      },
+      scales: {
+        x: { ticks: { color: '#565c7a', font:{size:10}, callback: v => fmtM(v) }, grid: { color: 'rgba(120,140,255,0.06)' } },
+        y: { ticks: { color: '#8b90a8', font:{size:10} }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+function renderDiscDistChart(scatter) {
+  const ctx = $('discChart');
+  if (!ctx) return;
+  if (state.charts.discDist) state.charts.discDist.destroy();
+  const vals = scatter.map(s => s.y).filter(v => v != null);
+  if (!vals.length) return;
+  const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
+  const step = Math.max(1, Math.ceil((hi-lo)/20));
+  const buckets = [], labels = [];
+  for (let v = lo; v < hi; v += step) {
+    labels.push(v + '%');
+    buckets.push(vals.filter(x => x >= v && x < v+step).length);
+  }
+  state.charts.discDist = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data: buckets,
+        backgroundColor: labels.map((_,i) => {
+          const v = lo + i*step;
+          return v >= 20 ? 'rgba(52,211,153,0.5)' : v >= 0 ? 'rgba(251,191,36,0.5)' : 'rgba(248,113,113,0.5)';
+        }),
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#565c7a', font:{size:10}, maxRotation: 45 }, grid: { color: 'rgba(120,140,255,0.06)' } },
+        y: { ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } }
+      }
+    }
+  });
+}
+
+async function renderAreaVsPriceChart() {
+  const qs = buildQS({ sort: 'area_desc', page: 1, per_page: 100 });
+  const d = await fetchJSON('/api/lots?' + qs);
+  if (!d) return;
+  const pts = d.lots.filter(l => l._площадь && l._цена).map(l => ({ x: l._площадь, y: l._цена / 1e6 }));
+  const ctx = $('areaChart');
+  if (!ctx) return;
+  if (state.charts.area) state.charts.area.destroy();
+  state.charts.area = new Chart(ctx, {
+    type: 'scatter',
+    data: { datasets: [{ label: 'Лоты', data: pts, backgroundColor: 'rgba(96,165,250,0.5)', pointRadius: 4 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { title: { display: true, text: 'Площадь, м²', color: '#565c7a', font:{size:11} }, ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } },
+        y: { title: { display: true, text: 'Цена, млн ₽', color: '#565c7a', font:{size:11} }, ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } }
+      }
+    }
+  });
+}
+
+function renderIndexChart(indexes) {
+  const ctx = $('indexChart');
+  if (!ctx) return;
+  if (state.charts.index) state.charts.index.destroy();
+  const labels = ['0: Новые','1: Парсинг','2: НСПД','3: Готовы','4: Оценены'];
+  const data = ['0','1','2','3','4'].map(k => indexes[k] || 0);
+  const colors = ['#565c7a','#60a5fa','#a78bfa','#fbbf24','#34d399'];
+  state.charts.index = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ data, backgroundColor: colors.map(c => c + '88'), borderColor: colors, borderWidth: 1 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#565c7a', font:{size:10}, maxRotation: 30 }, grid: { display: false } },
+        y: { ticks: { color: '#565c7a', font:{size:10} }, grid: { color: 'rgba(120,140,255,0.06)' } }
+      }
+    }
+  });
+}
+
+function handleHeaderSort(field) {
+  let currentSort = state.sort;
+  let newSort = '';
+
+  if (field === 'price') {
+    newSort = currentSort === 'price_asc' ? 'price_desc' : 'price_asc';
+  } else if (field === 'area') {
+    newSort = currentSort === 'area_desc' ? 'area_asc' : 'area_desc';
+  } else if (field === 'disc') {
+    newSort = currentSort === 'disc_desc' ? 'disc_asc' : 'disc_desc';
+  } else if (field === 'date') {
+    newSort = currentSort === 'date_asc' ? 'date_desc' : 'date_asc';
+  } else if (field === 'id') {
+    newSort = currentSort === 'created_at' ? 'id_desc' : 'created_at';
+  } else {
+    newSort = field;
+  }
+
+  state.sort = newSort;
+
+  const selectEl = $('sortSelect');
+  if (selectEl) {
+    if ([...selectEl.options].some(o => o.value === newSort)) {
+      selectEl.value = newSort;
+    }
+  }
+
+  state.page = 1;
+  loadLots();
+}
+
+// ─── Lots table ─────────────────────────────────────────────────────────────
+async function loadLots() {
+  const wrap = $('tableWrap');
+  wrap.innerHTML = '<div class="flex items-center justify-center gap-3 px-6 py-16 text-sm text-slate-400"><div class="spinner h-4 w-4 rounded-full border-2 border-white/10 border-t-indigo-400"></div> Загрузка…</div>';
+
+  const qs = buildQS();
+  const data = await fetchJSON('/api/lots?' + qs);
+  if (!data) { wrap.innerHTML = '<div class="px-6 py-16 text-center text-sm text-slate-500">Ошибка загрузки</div>'; return; }
+
+  state.lotsData = data.lots;
+  state.totalPages = data.pages;
+  $('totalBadge').textContent = data.total + ' лотов';
+
+  if (!data.lots.length) {
+    wrap.innerHTML = '<div class="px-6 py-16 text-center text-sm text-slate-500">Лоты не найдены — попробуйте изменить фильтры</div>';
+    $('pagination').innerHTML = '';
+    return;
+  }
+
+  const getSortIcon = (ascKey, descKey) => {
+    if (state.sort === ascKey) return ' ▲';
+    if (state.sort === descKey) return ' ▼';
+    return '';
+  };
+
+  wrap.innerHTML = `
+    <table class="min-w-full">
+      <thead><tr class="bg-slate-800/80 text-left">
+        <th class="sortable border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500" onclick="handleHeaderSort('id')">Лот${getSortIcon('created_at', 'id_desc')}</th>
+        <th class="border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Тип</th>
+        <th class="border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Адрес</th>
+        <th class="border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Доля</th>
+        <th class="sortable border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500" onclick="handleHeaderSort('area')">Пл., м²${getSortIcon('area_asc', 'area_desc')}</th>
+        <th class="sortable border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500" onclick="handleHeaderSort('price')">Цена${getSortIcon('price_asc', 'price_desc')}</th>
+        <th class="border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Рынок</th>
+        <th class="sortable border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500" onclick="handleHeaderSort('disc')">Скидка${getSortIcon('disc_asc', 'disc_desc')}</th>
+        <th class="border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Тип торгов</th>
+        <th class="sortable border-b border-white/10 px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500" onclick="handleHeaderSort('date')">Дата${getSortIcon('date_asc', 'date_desc')}</th>
+        <th class="border-b border-white/10 px-4 py-3"></th>
+      </tr></thead>
+      <tbody>
+        ${data.lots.map(l => `
+          <tr class="cursor-pointer border-b border-white/10 transition hover:bg-white/5" onclick="openLotModal('${l.id}')">
+            <td class="px-4 py-3"><span class="font-display text-[11px] font-semibold text-indigo-300">${l.id}</span></td>
+            <td class="px-4 py-3 text-xs text-slate-400">${l.ТипИм || '—'}</td>
+            <td class="px-4 py-3"><div class="max-w-[240px] truncate text-sm text-slate-400" title="${l.Адрес||''}">${fmtAddr(l.Адрес || l.Улица || '—')}</div></td>
+            <td class="px-4 py-3 text-xs ${(l.Огранич || '').toLowerCase().includes('доля') ? 'text-rose-400 font-bold' : 'text-slate-500'}">
+                ${(l.Огранич || '').toLowerCase().includes('доля') ? 'Да' : 'Нет'}
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-400">${l._площадь ? l._площадь.toFixed(1) : '—'}</td>
+            <td class="px-4 py-3 whitespace-nowrap font-semibold text-slate-100">${fmtM(l._цена)}</td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-400">${fmtM(l._рынок)}</td>
+            <td class="px-4 py-3">${discBadge(l._скидка ?? l.discount_pct ?? l.discount ?? l.скидка)}</td>
+            <td class="px-4 py-3"><span class="rounded-full border border-white/10 bg-slate-800/70 px-2.5 py-1 text-[11px] text-slate-400">${(l['Тип торгов']||'—').substring(0,12)}</span></td>
+            <td class="px-4 py-3 whitespace-nowrap text-[12px] text-slate-500">${(l.Дата||'—').substring(0,10)}</td>
+            <td class="px-4 py-3" onclick="event.stopPropagation()">
+              ${l.Ссылка && l.Ссылка !== '—'
+                ? `<a class="inline-flex rounded-lg border border-white/10 bg-slate-800/70 px-2.5 py-1 text-[12px] text-indigo-300 transition hover:border-indigo-400 hover:text-white" href="${l.Ссылка}" target="_blank">↗</a>`
+                : ''}
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+  renderPagination(data.page, data.pages);
+}
+
+function renderPagination(page, pages) {
+  if (pages <= 1) { $('pagination').innerHTML = ''; return; }
+  let html = `<button class="rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-sm text-slate-300 ${page===1?'cursor-not-allowed opacity-40':'hover:border-indigo-400 hover:text-white'}" ${page===1?'disabled':''} onclick="goPage(${page-1})">← Назад</button>`;
+  const start = Math.max(1, page-2), end = Math.min(pages, page+2);
+  if (start > 1) html += `<button class="rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-sm text-slate-300 hover:border-indigo-400 hover:text-white" onclick="goPage(1)">1</button>${start>2?'<span class="text-slate-500">…</span>':''}`;
+  for (let p = start; p <= end; p++)
+    html += `<button class="rounded-xl border px-3 py-2 text-sm ${p===page?'border-indigo-400 bg-indigo-500 text-white shadow-lg shadow-indigo-500/20':'border-white/10 bg-slate-900/70 text-slate-300 hover:border-indigo-400 hover:text-white'}" onclick="goPage(${p})">${p}</button>`;
+  if (end < pages) html += `${end<pages-1?'<span class="text-slate-500">…</span>':''}<button class="rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-sm text-slate-300 hover:border-indigo-400 hover:text-white" onclick="goPage(${pages})">${pages}</button>`;
+  html += `<button class="rounded-xl border border-white/10 bg-slate-900/70 px-3 py-2 text-sm text-slate-300 ${page===pages?'cursor-not-allowed opacity-40':'hover:border-indigo-400 hover:text-white'}" ${page===pages?'disabled':''} onclick="goPage(${page+1})">Вперёд →</button>`;
+  $('pagination').innerHTML = html;
+}
+
+// ─── Filters ────────────────────────────────────────────────────────────────
+function collectFilters() {
+  const f = {};
+  const q = $('fSearch').value.trim();
+  if (q) f.q = q;
+  const sec = $('fSection').value;
+  if (sec) f.section = sec;
+  const tipIm = $('fTipIm').value;
+  if (tipIm) f.tip_im = tipIm;
+
+  const activeChips = [...document.querySelectorAll('#tradeChips .chip.active')];
+  if (activeChips.length === 1) f.trade_type = activeChips[0].dataset.val;
+
+  const hasMarket = $('chipHasMarket').classList.contains('active');
+  if (hasMarket) f.has_market = '1';
+
+  const plo = parseFloat($('fPriceLo').value); if (!isNaN(plo)) f.price_lo = plo;
+  const phi = parseFloat($('fPriceHi').value); if (!isNaN(phi)) f.price_hi = phi;
+  const alo = parseFloat($('fAreaLo').value);  if (!isNaN(alo)) f.area_lo = alo;
+  const ahi = parseFloat($('fAreaHi').value);  if (!isNaN(ahi)) f.area_hi = ahi;
+  const dlo = parseFloat($('fDiscLo').value);  if (!isNaN(dlo)) f.disc_lo = dlo;
+  const dhi = parseFloat($('fDiscHi').value);  if (!isNaN(dhi)) f.disc_hi = dhi;
+  const prf = parseFloat($('fProfitLo').value);if (!isNaN(prf)) f.profit_lo = prf;
+
+  const dfrom = $('fDateFrom').value;
+  const dto   = $('fDateTo').value;
+  if (dfrom) f.date_from = dfrom;
+  if (dto)   f.date_to   = dto;
+  if ($('chipActual').classList.contains('active')) f.actual = '1';	
+  return f;
+}
+
+function applyFilters() {
+  state.filters = collectFilters();
+  state.page = 1;
+  reload();
+}
+
+function resetFilters() {
+  $('fSearch').value = '';
+  $('fSection').value = '';
+  $('fTipIm').value = '';
+  $('fPriceLo').value = '';
+  $('fPriceHi').value = '';
+  $('fAreaLo').value  = '';
+  $('fAreaHi').value  = '';
+  $('fDiscLo').value  = '';
+  $('fDiscHi').value  = '';
+  $('fProfitLo').value = '';
+  $('fDateFrom').value = '';
+  $('fDateTo').value   = '';
+  $('chipActual').classList.add('active');
+  document.querySelectorAll('.chip.active').forEach(c => c.classList.remove('active'));
+  state.filters = {};
+  state.page = 1;
+  reload();
+}
+
+// По-прежнему позволяет переключать через выпадающий список
+function changeSortAndReload() {
+  state.sort = $('sortSelect').value;
+  state.page = 1;
+  loadLots();
+}
+
+function changePerPage() {
+  state.perPage = parseInt($('perPageSelect').value);
+  state.page = 1;
+  loadLots();
+}
+
+function goPage(p) {
+  state.page = p;
+  loadLots();
+  document.getElementById('tab-lots').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function reload() {
+  await Promise.all([loadStats(), loadLots()]);
+  $('lastUpdate').textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU');
+}
+
+// ─── Tabs ───────────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    $('tab-' + tab.dataset.tab).classList.add('active');
+    if (tab.dataset.tab === 'lots') loadLots();
+    if (tab.dataset.tab === 'charts' && state.statsData) renderChartsTab(state.statsData);
+    if (tab.dataset.tab === 'top' && state.statsData) renderTopLists(state.statsData);
+  };
+});
+
+$('chipHasMarket').onclick = function() { this.classList.toggle('active'); };
+$('chipActual').onclick = function() { this.classList.toggle('active'); };
+$('fSearch').addEventListener('keydown', e => { if (e.key === 'Enter') applyFilters(); });
+
+// ─── Start ──────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

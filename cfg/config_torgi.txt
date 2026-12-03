@@ -1,0 +1,42 @@
+# Единый конфиг бота (все настройки — в папке cfg/).
+# Секреты: cfg/.env  (MAX_TOKEN, MAX_CHANNEL_ID) — см. cfg/.env.example
+
+[MAX]
+token =
+channel_id = -73678891484545
+api_base = https://botapi.max.ru
+request_timeout = 30
+retry_count = 3
+retry_delay = 5
+sent_db = sent_lots.db
+send_delay = 2.0
+market_estimate = true
+# true — не отправлять лоты, для которых не удалось посчитать рыночную оценку
+skip_insufficient_market = false
+
+[PARSER]
+max_pages = 20
+playwright_timeout = 30000
+page_delay = 2
+base_url = https://xn----etbpba5admdlad.xn--p1ai
+# true — полный скан: существующие лоты тоже собираются, чтобы upsert обновлял Цена/Дата/Sm2
+refresh_existing = true
+
+[STEPS]
+# Ключи должны совпадать с torgi_main._load_steps
+step1_enabled = true
+step2_nspd_enabled = true
+step3_filter_enabled = true
+step4_market_enabled = true
+step5_enabled = true
+
+[FILTER]
+skip_dolevaya = true
+blocked_types = аренда
+blocked_sections = аренда
+distance_filter = true
+center_lat = 47.2224
+center_lon = 39.7186
+max_distance_km = 20
+max_price = 10000000
+min_price = 100000
